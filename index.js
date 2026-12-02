@@ -257,6 +257,15 @@ export default {
       );
     }
 
+    m = path.match(/^\/watch\/kaa-title\/([a-z0-9-]+)\/(sub|dub)\/kaa-(\d+)\/?$/i);
+    if (m) {
+      const [, slug, audio, ep] = m;
+      return cachedWatch(
+        `watch:kaa-title:${slug}:${audio}:${ep}`,
+        () => kaaHandler.fetch(rewriteRequest(request, `/watch/kaa-title/${slug}/${audio}/kaa-${ep}`))
+      );
+    }
+
     m = path.match(/^\/watch\/kaa\/(\d+)\/(sub|dub)\/kaa-(\d+)\/?$/);
     if (m) {
       const [, id, audio, ep] = m;
