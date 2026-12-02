@@ -164,7 +164,10 @@ async function resolveSeries(anilistId, ctx = {}) {
   }
 
   const best = scored[0];
-  if (best.score < 0.6) {
+  // Search results for sequel seasons can score exactly 0.5 when the
+  // title match is correct but the provider's year/type metadata differs.
+  // Candidates below 0.5 are discarded above; accept the top retained match.
+  if (best.score < 0.5) {
     throw new Error(
       `KAA: low confidence match for AniList ${anilistId} — best "${best.slug}" score ${best.score.toFixed(3)}`
     );
