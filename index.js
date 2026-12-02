@@ -8,7 +8,7 @@ import animenosubHandler           from "./providers/animenosub.js";
 import anizoneHandler              from "./providers/anizone.js";
 import aniwavesHandler             from "./providers/aniwaves.js";
 import senshiHandler               from "./providers/senshi.js";
-import kaaHandler                  from "./providers/kickassanime.js";
+import kaaHandler, { getEpisodesByTitle } from "./providers/kickassanime.js";
 import animedunyaHandler           from "./providers/animedunya.js";
 import animeonsenHandler           from "./providers/animeonsen.js";
 import anipmHandler                from "./providers/anipm.js";
@@ -77,6 +77,27 @@ export default {
           "Access-Control-Allow-Headers": "*",
         },
       });
+    }
+
+    if (path === "/episodes/title") {
+      const params = url.searchParams;
+      const input = {
+        malId: params.get("malId"),
+        title: params.get("title"),
+        titleEnglish: params.get("titleEnglish"),
+        titleRomaji: params.get("titleRomaji"),
+        titleJapanese: params.get("titleJapanese"),
+        year: params.get("year"),
+        format: params.get("format"),
+        episodes: params.get("episodes"),
+        synonyms: params.getAll("synonym"),
+      };
+      if (!input.title && !input.titleEnglish) return json({ error: "A title is required." }, 400);
+      try {
+        return json({ kaa: await getEpisodesByTitle(input) });
+      } catch (e) {
+        return json({ error: e.message }, 404);
+      }
     }
 
     let m = path.match(/^\/map\/(\d+)\/?$/);
@@ -272,6 +293,7 @@ export default {
       routes: [
         "/map/:anilistId",
         "/episodes/:anilistId",
+        "/episodes/title?malId=&title=&year=&format=&synonym=",
         "/episodes/:provider[/:provider...]/:anilistId?map=true|false",
         "/watch/mkissa/:id/sub|dub/mkissa-:ep",
         "/watch/reanime/:id/sub|dub/reanime-:ep",
