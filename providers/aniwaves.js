@@ -409,9 +409,9 @@ function skipRange(value) {
   return Number.isFinite(start) && Number.isFinite(end) && end > start ? { start, end } : null;
 }
 
-async function handleWatch(anilistId, audio, epNum, ctx = {}) {
-  const media = ctx.media ?? await getMedia(anilistId);
-  const series = await resolveSeries(anilistId, { ...ctx, media });
+async function handleWatch(anilistId, audio, epNum, ctx = {}, seriesOverride = null) {
+  const media = ctx.media ?? (anilistId > 0 ? await getMedia(anilistId) : null);
+  const series = seriesOverride ?? await resolveSeries(anilistId, { ...ctx, media });
   const expected = expectedCount(media, ctx.anizip);
   const episodes = alignEpisodes(await fetchEpisodes(series), media, expected, series);
   const episode = episodes.find((item) => item.number === Number(epNum));
