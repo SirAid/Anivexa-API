@@ -499,7 +499,7 @@ export default {
         const series = { ...detail, matchScore: 1, score: 1, partOrdinal: 0 };
         return await handleWatch(0, audio, ep, { media: {
           id: 0, title: { english: detail.title, romaji: detail.title, native: detail.japanese },
-          seasonYear: detail.year, format: detail.type, episodes: detail.episodes,
+          seasonYear: detail.year, format: detail.type, episodes: detail.episodes?.total ?? detail.episodes?.available ?? null,
           status: "FINISHED", genres: ["Hentai"],
         } }, series);
       }
