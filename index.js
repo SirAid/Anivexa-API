@@ -6,7 +6,7 @@ import anikotoHandler              from "./providers/anikoto.js";
 import animeggHandler              from "./providers/animegg.js";
 import animenosubHandler           from "./providers/animenosub.js";
 import anizoneHandler              from "./providers/anizone.js";
-import aniwavesHandler             from "./providers/aniwaves.js";
+import aniwavesHandler, { getEpisodesByTitle as getAniWavesEpisodesByTitle } from "./providers/aniwaves.js";
 import senshiHandler               from "./providers/senshi.js";
 import kaaHandler, { getEpisodesByTitle } from "./providers/kickassanime.js";
 import animedunyaHandler           from "./providers/animedunya.js";
@@ -94,11 +94,12 @@ export default {
       };
       if (!input.title && !input.titleEnglish) return json({ error: "A title is required." }, 400);
       try {
-        const [kaa, reanime] = await Promise.all([
+        const [kaa, reanime, aniwaves] = await Promise.all([
           getEpisodesByTitle(input).catch(error => ({ error: error.message })),
           getReanimeEpisodesByTitle(input).catch(error => ({ error: error.message })),
+          getAniWavesEpisodesByTitle(input).catch(error => ({ error: error.message })),
         ]);
-        return json({ kaa, reanime });
+        return json({ kaa, reanime, aniwaves });
       } catch (e) {
         return json({ error: e.message }, 404);
       }
@@ -226,6 +227,12 @@ export default {
         `watch:anizone:${id}:${audio}:${ep}`,
         () => anizoneHandler.fetch(request)
       );
+    }
+
+    m = path.match(/^\/watch\/aniwaves-title\/([a-z0-9-]+)\/(sub|dub)\/aniwaves-(\d+)\/?$/i);
+    if (m) {
+      const [, slug, audio, ep] = m;
+      return aniwavesHandler.fetch(rewriteRequest(request, `/watch/aniwaves-title/${slug}/${audio}/aniwaves-${ep}`));
     }
 
     m = path.match(/^\/watch\/aniwaves\/(\d+)\/(sub|dub)\/aniwaves-(\d+)\/?$/);
