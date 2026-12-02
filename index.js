@@ -83,6 +83,7 @@ export default {
       const params = url.searchParams;
       const input = {
         malId: params.get("malId"),
+        anilistId: params.get("anilistId"),
         title: params.get("title"),
         titleEnglish: params.get("titleEnglish"),
         titleRomaji: params.get("titleRomaji"),
