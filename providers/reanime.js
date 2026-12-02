@@ -226,8 +226,8 @@ async function handleEpisodes3(anilistId, url) {
   });
 }
 __name(handleEpisodes3, "handleEpisodes");
-async function resolveStream3(anilistId, audio, ep) {
-  const series = await resolveSeries(anilistId);
+async function resolveStream3(anilistId, audio, ep, seriesOverride = null) {
+  const series = seriesOverride ?? await resolveSeries(anilistId);
   const title2 = series.title;
   const slug = series.animeId;
   const order = { "HD-2": 0, "HD-1": 1 };
@@ -281,13 +281,13 @@ async function resolveStream3(anilistId, audio, ep) {
   return { title: title2, slug, watchData, stream: streams[0].stream, server: streams[0].server.serverName, servers: uniqueServers, streams, failedServers: decrypted.filter((item) => item.error) };
 }
 __name(resolveStream3, "resolveStream");
-async function handleWatch3(anilistId, audio, epNum, origin) {
+async function handleWatch3(anilistId, audio, epNum, origin, seriesOverride = null) {
   if (audio !== "sub" && audio !== "dub") return json3({ error: "audio must be sub or dub" }, 400);
   const ep = parseInt(epNum);
   if (isNaN(ep)) return json3({ error: `Invalid episode: ${epNum}` }, 400);
   let resolved;
   try {
-    resolved = await resolveStream3(anilistId, audio, ep);
+    resolved = await resolveStream3(anilistId, audio, ep, seriesOverride);
   } catch (e) {
     return json3({ error: e.message, "Raw-ERROR": e.rawBody ?? null, stack: e.stack }, e.status ?? 500);
   }
@@ -336,6 +336,22 @@ async function handleWatch3(anilistId, audio, epNum, origin) {
   });
 }
 __name(handleWatch3, "handleWatch");
+async function handleWatchBySlug3(slug, audio, epNum) {
+  if (audio !== "sub" && audio !== "dub") return json3({ error: "audio must be sub or dub" }, 400);
+  const detail = await fetchAnimeDetail(slug);
+  if (!detail) return json3({ error: `Re:Anime: could not load title ${slug}` }, 404);
+  const series = {
+    animeId: slug,
+    title: detail.title?.english || detail.title?.romaji || slug,
+    anilistId: detail.anilist_id ?? null,
+    malId: detail.mal_id ?? null,
+    subbed: detail.subbed ?? null,
+    dubbed: detail.dubbed ?? 0,
+    episodesCount: detail.episodes ?? null,
+  };
+  return handleWatch3(0, audio, epNum, null, series);
+}
+
 async function handleStream3(anilistId, audio, epNum) {
   if (audio !== "sub" && audio !== "dub") return json3({ error: "audio must be sub or dub" }, 400);
   const ep = parseInt(epNum);
@@ -368,6 +384,8 @@ var reanime_default = {
       if (path === "/healthz") return json3({ status: "ok", provider: "reanime" });
       m = path.match(/^\/episodes\/(\d+)$/);
       if (m) return await handleEpisodes3(m[1], url);
+      m = path.match(/^\/watch-title\/([a-z0-9-]+)\/(sub|dub)\/(\d+)$/i);
+      if (m) return await handleWatchBySlug3(m[1], m[2], m[3]);
       m = path.match(/^\/watch\/(\d+)\/(sub|dub)\/(\d+)$/);
       if (m) return await handleWatch3(m[1], m[2], m[3], url.origin);
       m = path.match(/^\/stream\/(\d+)\/(sub|dub)\/(\d+)$/);
