@@ -145,7 +145,38 @@ export async function getEpisodesByTitle(input = {}) {
     genres: ["Hentai"],
   };
   const cacheKey = input.malId ? `mal:${Number(input.malId)}` : `title:${title.toLowerCase()}`;
-  const series = await resolveSeries(Number(input.malId) || 0, { media, cacheKey });
+  const normalize = value => String(value ?? "").toLowerCase().normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  const wanted = new Set([title, media.title.english, media.title.romaji, ...media.synonyms].map(normalize).filter(Boolean));
+  const queries = buildTitleSearchQueries(buildTitles(media), 16);
+  const requests = queries.map(query => searchReanime(query));
+  requests.push(...queries.map(query => searchReanime(query, "Hentai")));
+  const found = new Map();
+  await Promise.all(requests.map(async request => {
+    for (const item of await request.catch(() => [])) if (item?.anime_id) found.set(item.anime_id, item);
+  }));
+  const details = await Promise.all([...found.keys()].map(async animeId => ({
+    animeId, detail: await fetchAnimeDetail(animeId).catch(() => null)
+  })));
+  const verified = details.filter(({detail}) => {
+    if (!detail) return false;
+    if (input.malId && Number(detail.mal_id) === Number(input.malId)) return true;
+    const names = [detail.title?.english, detail.title?.romaji, detail.title?.native, ...(detail.synonyms ?? [])];
+    if (!names.some(name => wanted.has(normalize(name)))) return false;
+    const targetYear = Number(input.year);
+    const candidateYear = Number(detail.season_year ?? detail.year ?? detail.aired?.from?.year);
+    return !targetYear || !candidateYear || Math.abs(targetYear - candidateYear) <= 2;
+  });
+  if (!verified.length) throw new Error(`Re:Anime: no exact title match found for "${title}"`);
+  const { animeId, detail } = verified[0];
+  const series = {
+    animeId,
+    title: detail.title?.english || detail.title?.romaji || title,
+    anilistId: detail.anilist_id ?? null,
+    malId: detail.mal_id ?? null,
+    subbed: detail.subbed ?? null,
+    dubbed: detail.dubbed ?? 0,
+    episodesCount: detail.episodes ?? null,
+  };
   const eps = await fetchEpisodesList(series.animeId);
   if (!eps.length) throw new Error(`Re:Anime: no episodes found for "${title}"`);
   const anizip = input.anilistId ? await fetchAnizip(Number(input.anilistId)) : null;
