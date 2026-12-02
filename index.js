@@ -1,7 +1,7 @@
 import { getMedia }                from "./core/anilist.js";
 import { mapAnimeIds }             from "./core/mapper.js";
 import mkissaHandler               from "./providers/mkissa.js";
-import reanimeHandler              from "./providers/reanime.js";
+import reanimeHandler, { getEpisodesByTitle as getReanimeEpisodesByTitle } from "./providers/reanime.js";
 import anikotoHandler              from "./providers/anikoto.js";
 import animeggHandler              from "./providers/animegg.js";
 import animenosubHandler           from "./providers/animenosub.js";
@@ -94,7 +94,11 @@ export default {
       };
       if (!input.title && !input.titleEnglish) return json({ error: "A title is required." }, 400);
       try {
-        return json({ kaa: await getEpisodesByTitle(input) });
+        const [kaa, reanime] = await Promise.all([
+          getEpisodesByTitle(input).catch(error => ({ error: error.message })),
+          getReanimeEpisodesByTitle(input).catch(error => ({ error: error.message })),
+        ]);
+        return json({ kaa, reanime });
       } catch (e) {
         return json({ error: e.message }, 404);
       }
@@ -161,6 +165,15 @@ export default {
 
     if (path.match(/^\/captcha\/mkissa\/?$/)) {
       return mkissaHandler.fetch(request);
+    }
+
+    m = path.match(/^\/watch\/reanime-title\/([a-z0-9-]+)\/(sub|dub)\/reanime-(\d+)\/?$/i);
+    if (m) {
+      const [, slug, audio, ep] = m;
+      return cachedWatch(
+        `watch:reanime-title:${slug}:${audio}:${ep}`,
+        () => reanimeHandler.fetch(rewriteRequest(request, `/watch-title/${slug}/${audio}/${ep}`))
+      );
     }
 
     m = path.match(/^\/watch\/reanime\/(\d+)\/(sub|dub)\/reanime-(\d+)\/?$/);
