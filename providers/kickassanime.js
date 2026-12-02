@@ -118,7 +118,7 @@ function scoreCandidate(candidate, titles, seasonYear, anilistFormat) {
 }
 
 async function resolveSeries(anilistId, ctx = {}) {
-  const cacheKey = `np:match2:kaa:${anilistId}`;
+  const cacheKey = `np:match2:kaa:${ctx.cacheKey ?? anilistId}`;
   const cached   = cacheGet(cacheKey);
   if (isFresh(cached)) return cached.data;
 
@@ -265,6 +265,86 @@ export async function getEpisodes(anilistId, ctx = {}) {
   };
 }
 
+export async function getEpisodesByTitle(input = {}) {
+  const title = String(input.title ?? input.titleEnglish ?? "").trim();
+  if (!title) throw new Error("A title is required for KAA title lookup.");
+
+  const media = {
+    title: {
+      english: String(input.titleEnglish ?? title).trim() || title,
+      romaji: String(input.titleRomaji ?? title).trim() || title,
+      native: String(input.titleJapanese ?? "").trim() || null,
+    },
+    synonyms: Array.isArray(input.synonyms) ? input.synonyms.map(value => String(value).trim()).filter(Boolean).slice(0, 20) : [],
+    seasonYear: Number(input.year) > 1900 ? Number(input.year) : null,
+    format: String(input.format ?? "").trim().toUpperCase() || null,
+    episodes: Number(input.episodes) > 0 ? Number(input.episodes) : null,
+    status: "FINISHED",
+  };
+  const identity = input.malId ? `mal:${Number(input.malId)}` : `title:${title.toLowerCase()}`;
+  const localCtx = { media, cacheKey: `title:${identity}` };
+  const series = await resolveSeries(Number(input.malId) || 0, localCtx);
+  const showInfo = await kaaShowInfo(series.slug);
+  const locales = Array.isArray(showInfo.locales) ? showInfo.locales : series.locales;
+  const hasDub = Array.isArray(locales) && locales.includes("en-US");
+  const expected = expectedCount(media, null);
+  const epMap = alignEpisodes(await buildEpMap(series.slug, showInfo), media, expected);
+  if (!epMap.length) throw new Error(`KAA: no episodes found for "${title}" (slug: ${series.slug})`);
+
+  const makeEpisode = (ep, audio) => {
+    const meta = episodeMeta(ep.number, localCtx);
+    return {
+      id: `watch/kaa-title/${series.slug}/${audio}/kaa-${ep.number}`,
+      number: ep.number,
+      title: meta.title ?? ep.title ?? `Episode ${ep.number}`,
+      duration: meta.duration ?? ep.duration,
+      filler: meta.filler,
+      description: meta.description,
+      image: meta.image,
+      airDate: meta.airDate,
+      audio,
+    };
+  };
+  const validEpisodes = epMap.filter(ep => Number.isFinite(ep.number) && ep.number > 0 && (!expected || ep.number <= expected));
+  return {
+    meta: { title: series.title, source: "kaa", matchScore: Number(series.score.toFixed(3)), animeId: series.slug },
+    episodes: {
+      sub: validEpisodes.map(ep => makeEpisode(ep, "sub")),
+      dub: hasDub ? validEpisodes.map(ep => makeEpisode(ep, "dub")) : [],
+    },
+  };
+}
+
+async function handleWatchBySlug(showSlug, audio, epNum) {
+  if (audio !== "sub" && audio !== "dub") return json({ error: "audio must be sub or dub" }, 400);
+  const showInfo = await kaaShowInfo(showSlug);
+  const locales = Array.isArray(showInfo.locales) ? showInfo.locales : [];
+  if (audio === "dub" && !locales.includes("en-US")) {
+    return json({ error: `KAA: no English dub for ${showSlug}` }, 404);
+  }
+  const epMap = await buildEpMap(showSlug, showInfo);
+  const ep = epMap.find(item => item.number === Number(epNum));
+  if (!ep) return json({ error: `KAA: episode ${epNum} not found for ${showSlug}` }, 404);
+  const episodeData = await kaaEpisodeServers(showSlug, ep.fullSlug);
+  const servers = Array.isArray(episodeData.servers) ? episodeData.servers : [];
+  if (!servers.length) return json({ error: `KAA: no streams for episode ${epNum} (${showSlug})` }, 404);
+  const streams = servers.flatMap(server => {
+    if (!server.src) return [];
+    const match = server.src.match(/[?&]id=([^&]+)/);
+    if (!match) return [];
+    return [{
+      url: `${HLS_BASE}/${match[1]}/master.m3u8`,
+      type: "hls",
+      server: server.name || "KAA",
+      headers: { Referer: "https://krussdomi.com/" },
+      priority: 1,
+      isActive: true,
+    }];
+  });
+  if (!streams.length) return json({ error: `KAA: could not resolve stream for episode ${epNum}` }, 404);
+  return json({ episode: Number(epNum), audio, streams });
+}
+
 async function handleWatch(anilistId, audio, epNum) {
   const media    = await getMedia(anilistId);
   const series   = await resolveSeries(anilistId, { media });
@@ -332,6 +412,8 @@ export default {
     }
     const url = new URL(request.url);
     try {
+      const titleRoute = url.pathname.match(/^\/watch\/kaa-title\/([a-z0-9-]+)\/(sub|dub)\/kaa-(\d+)\/?$/i);
+      if (titleRoute) return await handleWatchBySlug(titleRoute[1], titleRoute[2], titleRoute[3]);
       const m = url.pathname.match(/^\/watch\/kaa\/(\d+)\/(sub|dub)\/kaa-(\d+)\/?$/);
       if (m) return await handleWatch(m[1], m[2], m[3]);
       return json({ error: "Not found" }, 404);
