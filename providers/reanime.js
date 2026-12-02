@@ -38,7 +38,7 @@ function extractAnilistIdFromCover(coverImage) {
 }
 __name(extractAnilistIdFromCover, "extractAnilistIdFromCover");
 async function resolveSeries(anilistId, ctx = {}) {
-  const cacheKey = `np:match2:reanime:${anilistId}`;
+  const cacheKey = `np:match2:reanime:${ctx.cacheKey ?? anilistId}`;
   const cached = cacheGet(cacheKey);
   if (cacheIsFresh(cached)) return cached.data;
 
@@ -129,6 +129,46 @@ async function resolveSeries(anilistId, ctx = {}) {
   throw new Error(`No confirmed reanime match for AniList ${anilistId}`);
 }
 __name(resolveSeries, "resolveSeries");
+export async function getEpisodesByTitle(input = {}) {
+  const title = String(input.title ?? input.titleEnglish ?? "").trim();
+  if (!title) throw new Error("A title is required for Re:Anime title lookup.");
+  const media = {
+    title: {
+      english: String(input.titleEnglish ?? title).trim() || title,
+      romaji: String(input.titleRomaji ?? title).trim() || title,
+      native: String(input.titleJapanese ?? "").trim() || null,
+    },
+    synonyms: Array.isArray(input.synonyms) ? input.synonyms.map(v => String(v).trim()).filter(Boolean).slice(0, 20) : [],
+    seasonYear: Number(input.year) > 1900 ? Number(input.year) : null,
+    format: String(input.format ?? "").trim().toUpperCase() || null,
+    episodes: Number(input.episodes) > 0 ? Number(input.episodes) : null,
+    genres: ["Hentai"],
+  };
+  const cacheKey = input.malId ? `mal:${Number(input.malId)}` : `title:${title.toLowerCase()}`;
+  const series = await resolveSeries(Number(input.malId) || 0, { media, cacheKey });
+  const eps = await fetchEpisodesList(series.animeId);
+  if (!eps.length) throw new Error(`Re:Anime: no episodes found for "${title}"`);
+  const anizip = input.anilistId ? await fetchAnizip(Number(input.anilistId)) : null;
+  const sub = eps.map(ep => {
+    const meta = anizip?.episodes?.[String(ep.episode_number)] ?? null;
+    return {
+      id: `watch/reanime-title/${series.animeId}/sub/reanime-${ep.episode_number}`,
+      number: ep.episode_number,
+      title: meta?.title?.en || meta?.title?.["x-jat"] || ep.title || `Episode ${ep.episode_number}`,
+      image: meta?.image || ep.thumbnail || null,
+      duration: meta?.runtime ? meta.runtime * 60 : (ep.duration ? ep.duration * 60 : null),
+      filler: ep.is_filler ?? meta?.filler ?? false,
+      recap: ep.is_recap ?? false,
+      description: meta?.overview || ep.description || null,
+      audio: "sub",
+    };
+  }).sort((a,b) => a.number-b.number);
+  return {
+    meta: { title: series.title, source: "reanime", animeId: series.animeId, malId: series.malId },
+    episodes: { sub, dub: [] },
+  };
+}
+
 async function fetchEpisodesList(animeId, limit = 2000) {
   const data = await fetch(`${BASE}/api/v1/anime/${animeId}/episodes?${new URLSearchParams({ limit })}`, { headers: H }).then(async (r) => {
     const _raw = await r.text();
