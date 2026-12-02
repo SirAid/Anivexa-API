@@ -94,12 +94,15 @@ export default {
       };
       if (!input.title && !input.titleEnglish) return json({ error: "A title is required." }, 400);
       try {
+        const includeAniwaves = params.get("hentai") === "true";
         const [kaa, reanime, aniwaves] = await Promise.all([
           getEpisodesByTitle(input).catch(error => ({ error: error.message })),
           getReanimeEpisodesByTitle(input).catch(error => ({ error: error.message })),
-          getAniWavesEpisodesByTitle(input).catch(error => ({ error: error.message })),
+          includeAniwaves
+            ? getAniWavesEpisodesByTitle(input).catch(error => ({ error: error.message }))
+            : Promise.resolve(undefined),
         ]);
-        return json({ kaa, reanime, aniwaves });
+        return json({ kaa, reanime, ...(includeAniwaves ? { aniwaves } : {}) });
       } catch (e) {
         return json({ error: e.message }, 404);
       }
