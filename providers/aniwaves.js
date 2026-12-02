@@ -176,7 +176,7 @@ function validateCandidate(candidate, media, titles, expected) {
 }
 
 async function resolveSeries(anilistId, ctx = {}) {
-  const cacheKey = `np:match2:aniwaves:${anilistId}`;
+  const cacheKey = `np:match2:aniwaves:${ctx.cacheKey ?? anilistId}`;
   const cached = get(cacheKey);
   if (isFresh(cached)) return cached.data;
   const media = ctx.media ?? await getMedia(anilistId);
@@ -295,6 +295,41 @@ function buildEpisodeLists(anilistId, sourceEpisodes, ctx, expected) {
     if (source.hasDub) dub.push({ ...base, id: `watch/aniwaves/${anilistId}/dub/aniwaves-${source.number}`, audio: "dub" });
   }
   return { sub, dub };
+}
+
+export async function getEpisodesByTitle(input = {}) {
+  const title = String(input.title ?? input.titleEnglish ?? "").trim();
+  if (!title) throw new Error("A title is required for AniWaves lookup.");
+  const media = {
+    id: 0,
+    title: {
+      english: String(input.titleEnglish ?? title).trim() || title,
+      romaji: String(input.titleRomaji ?? title).trim() || title,
+      native: String(input.titleJapanese ?? "").trim() || null,
+      synonyms: Array.isArray(input.synonyms) ? input.synonyms.map(String) : [],
+    },
+    seasonYear: Number(input.year) > 1900 ? Number(input.year) : null,
+    format: String(input.format ?? "").trim().toUpperCase() || null,
+    episodes: Number(input.episodes) > 0 ? Number(input.episodes) : null,
+    status: "FINISHED",
+    genres: ["Hentai"],
+  };
+  const cacheKey = input.malId ? `mal:${Number(input.malId)}` : `title:${title.toLowerCase()}`;
+  const series = await resolveSeries(0, { media, cacheKey });
+  const expected = expectedCount(media, {});
+  const episodes = alignEpisodes(await fetchEpisodes(series), media, expected, series);
+  const lists = buildEpisodeLists(0, episodes, { media }, expected);
+  const toTitleId = (item, audio) => ({
+    ...item,
+    id: `watch/aniwaves-title/${series.slug}/${audio}/aniwaves-${item.number}`,
+  });
+  return {
+    meta: { title: series.title, source: "aniwaves", slug: series.slug, siteId: series.siteId },
+    episodes: {
+      sub: lists.sub.map(item => toTitleId(item, "sub")),
+      dub: lists.dub.map(item => toTitleId(item, "dub")),
+    },
+  };
 }
 
 export async function getEpisodes(anilistId, ctx = {}) {
@@ -457,6 +492,17 @@ export default {
     }
     const url = new URL(request.url);
     try {
+      const titleMatch = url.pathname.match(/^\/watch\/aniwaves-title\/([a-z0-9-]+)\/(sub|dub)\/aniwaves-(\d+)\/?$/i);
+      if (titleMatch) {
+        const [, slug, audio, ep] = titleMatch;
+        const detail = await fetchDetail({ slug, siteId: Number(slug.match(/-(\d+)$/)?.[1]), title: slug.replace(/-/g, " ") });
+        const series = { ...detail, matchScore: 1, score: 1, partOrdinal: 0 };
+        return await handleWatch(0, audio, ep, { media: {
+          id: 0, title: { english: detail.title, romaji: detail.title, native: detail.japanese },
+          seasonYear: detail.year, format: detail.type, episodes: detail.episodes,
+          status: "FINISHED", genres: ["Hentai"],
+        } }, series);
+      }
       const match = url.pathname.match(/^\/watch\/aniwaves\/(\d+)\/(sub|dub)\/aniwaves-(\d+)\/?$/);
       if (match) return await handleWatch(match[1], match[2], match[3]);
       return json({ error: "Not found" }, 404);
